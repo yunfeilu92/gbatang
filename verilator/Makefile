@@ -5,7 +5,7 @@ SRCS=$D/boards/verilator_sim.v $D/gbatang_top.sv $D/cpu/gba_cpu.v $D/cpu/gba_cpu
 	$D/gpu/gba_drawer_mode2.v \
 	$D/gpu/gba_drawer_mode345.v $D/gpu/gba_drawer_obj.sv $D/gpu/gba_gpu_colorshade.sv $D/gpu/gba_gpu_drawer.v \
 	$D/gpu/gba_gpu_timing.v $D/gpu/gba_gpu.v $D/gpu/gba_timer_module.v $D/gpu/gba_timer.v $D/gpu/linebuffer.v $D/common/sim_dpram_be.sv \
-	$D/memory/gba_memory.sv $D/memory/gba_flash_sram.sv $D/common/sim_spram_be.sv $D/common/eprocreg_gba.sv \
+	$D/memory/gba_memory.sv $D/memory/gba_flash_sram.sv $D/memory/gba_gpio_rtc.sv $D/common/sim_spram_be.sv $D/common/eprocreg_gba.sv \
 	$D/common/syncramdual.v $D/common/dpram32_block.v $D/memory/gba_eeprom.sv $D/memory/mem_eeprom_sim.v \
 	$D/common/syncramdualnotpow2.v $D/peripherals/gba_joypad.v $D/memory/sdram_sim.v \
 	$D/sound/gba_sound.v $D/common/dual_clk_fifo.v $D/cpu/gba_interrupts.v\

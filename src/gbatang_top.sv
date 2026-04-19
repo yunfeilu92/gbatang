@@ -365,7 +365,12 @@ gba_memory mem (
     .palette_bg_addr(palette_bg_addr), .palette_bg_din(palette_bg_din), 
     .palette_bg_dout(palette_bg_dout), .palette_bg_we(palette_bg_we), 
     .palette_oam_addr(palette_oam_addr), .palette_oam_din(palette_oam_din), 
-    .palette_oam_dout(palette_oam_dout), .palette_oam_we(palette_oam_we)
+    .palette_oam_dout(palette_oam_dout), .palette_oam_we(palette_oam_we),
+
+    // RTC: skeleton. Wire a static default time; sim_main / iosys can
+    // drive real wall clock via rtc_time_in later.
+    .rtc_enable(1'b1),
+    .rtc_time_in(48'h2604_1906_1200)   // 2026-04-19 Sun 12:00 (BCD)
 );
 
 `ifndef VERILATOR

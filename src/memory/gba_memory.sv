@@ -152,7 +152,19 @@ module gba_memory (
     output      [6:0]   palette_oam_addr,
     output     [31:0]   palette_oam_din,
     input      [31:0]   palette_oam_dout,
-    output      [3:0]   palette_oam_we  // per-byte write enable
+    output      [3:0]   palette_oam_we, // per-byte write enable
+
+    // ----------------------------------------------------------------
+    // Cartridge GPIO / RTC (S-3511) interface
+    // ----------------------------------------------------------------
+    // rtc_enable: gate RTC response; tie high to always respond, or wire
+    // from a ROM-header detector later.
+    // rtc_time_in: BCD-packed wall clock
+    //   [47:40] year (00..99 -> 20xx)
+    //   [39:32] month, [31:24] day, [23:16] day-of-week
+    //   [15:8]  hour, [7:0]  minute
+    input               rtc_enable,
+    input      [47:0]   rtc_time_in
 );
 
 // GBA memory map:
@@ -541,6 +553,13 @@ always @* begin
                 ram_rdata = sdram_rdata[PORT_RAM];
         end
     end
+
+    // RTC override: if the CPU hit 0x080000C4/C6/C8 last cycle, substitute
+    // the RTC's 4-bit response in the low nibble of the readback.
+    // Upper bits come from whatever SDRAM returned (open-bus-ish; real
+    // hardware also leaves them as ROM data).
+    if (rtc_hit_rom_r) rom_data[3:0]  = rtc_rdata;
+    if (rtc_hit_ram_r) ram_rdata[3:0] = rtc_rdata;
 end
 
 // rom loading
@@ -737,6 +756,57 @@ assign vram_hi_be = bram_wr ? bram_be16 : 4'b1111;
 assign oamram_addr = bram_addr[9:2];
 assign oamram_din = bram_wdata16;
 assign oamram_we = (bram_wr & sel_oam) ? bram_be16b : 4'b0;
+
+// ----------------------------------------------------------------
+// Cartridge GPIO / S-3511 RTC
+// ----------------------------------------------------------------
+// Any CPU access to 0x080000C4 / 0xC6 / 0xC8 is intercepted. The rest of
+// the ROM read path (SDRAM) still runs in parallel; when RTC is enabled
+// and the address matches, we override rom_data/ram_rdata with the RTC
+// response on the cycle it becomes available. CPU writes to these
+// addresses would normally be dropped (region 8 is read-only in
+// isreadonly()); we simply tap the CPU side before writes are discarded.
+//
+// NOTE: skeleton. The detection below matches the three canonical GPIO
+// addresses regardless of any ROM mirror; this is the same approach
+// MiSTer uses. For a conservative gating, `rtc_enable` can be driven
+// from a ROM-header check at load time.
+wire        rtc_hit_rom   = rom_en  & rom_addr[27:24] == 4'h8 &
+                            rom_addr[23:4] == 20'h0000C &
+                            (rom_addr[3:1] == 3'b010 |   // C4
+                             rom_addr[3:1] == 3'b011 |   // C6
+                             rom_addr[3:1] == 3'b100);   // C8
+wire        rtc_hit_ram   = ram_cen & ram_addr[27:24] == 4'h8 &
+                            ram_addr[23:4] == 20'h0000C &
+                            (ram_addr[3:1] == 3'b010 |
+                             ram_addr[3:1] == 3'b011 |
+                             ram_addr[3:1] == 3'b100);
+wire        rtc_access_en = rtc_enable & (rtc_hit_rom | rtc_hit_ram);
+wire [27:0] rtc_acc_addr  = rtc_hit_rom ? rom_addr[27:0] : ram_addr[27:0];
+wire        rtc_acc_wr    = rtc_hit_ram & ram_wen;
+wire [3:0]  rtc_acc_wdata = ram_wdata[3:0];
+wire [1:0]  rtc_acc_sel   = (rtc_acc_addr[3:1] == 3'b010) ? 2'b00 :  // C4
+                            (rtc_acc_addr[3:1] == 3'b011) ? 2'b01 :  // C6
+                                                            2'b10;   // C8
+wire [3:0]  rtc_rdata;
+
+gba_gpio_rtc rtc (
+    .clk(clk), .resetn(resetn),
+    .rtc_time_in(rtc_time_in),
+    .gpio_access(rtc_access_en),
+    .gpio_wr(rtc_acc_wr),
+    .gpio_addr(rtc_acc_sel),
+    .gpio_wdata(rtc_acc_wdata),
+    .gpio_rdata(rtc_rdata)
+);
+
+// Latch RTC hit for 1 cycle so we can override rom_data/ram_rdata on the
+// CPU ready cycle. (rtc_rdata is registered one cycle after access_en.)
+reg        rtc_hit_rom_r, rtc_hit_ram_r;
+always @(posedge clk) if (ce) begin
+    rtc_hit_rom_r <= rtc_hit_rom & ~rtc_acc_wr;
+    rtc_hit_ram_r <= rtc_hit_ram & ~rtc_acc_wr;
+end
 
 // EEPROM:      D:FFFF00 - D:FFFFFF.
 gba_eeprom eeprom (
