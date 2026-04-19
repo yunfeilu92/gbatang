@@ -18,7 +18,17 @@
 #include "Vgbatang_top_sim_dpram_be__D2000.h"
 
 #include "verilated.h"
+
+// Tracing is only available in the normal (non-fast) build.
+// `make fast` passes -DVERILATOR_FAST and omits --trace-fst from verilator,
+// so Vgbatang_top::trace() is generated with a VerilatedVcdC* signature
+// (the default) and we must not pull in verilated_fst_c.h or touch m_trace.
+#ifndef VERILATOR_FAST
 #include <verilated_fst_c.h>
+#define TRACE_ENABLED 1
+#else
+#define TRACE_ENABLED 0
+#endif
 
 #define TRACE_ON
 
@@ -67,7 +77,9 @@ void help() {
 	// printf("I: show additional info like frame count.\n");
 }
 
+#if TRACE_ENABLED
 VerilatedFstC *m_trace;
+#endif
 Vgbatang_top *top = new Vgbatang_top;
 Vgbatang_top_gbatang_top *gba = top->gbatang_top;
 uint64_t sim_time;
@@ -95,9 +107,11 @@ static void loading_step()
 	top->clk50 = clkcnt & 1;
 	top->clk16 = clkcnt >= 3;
 	top->eval();
+#if TRACE_ENABLED
 	if (trace_toggle && trace_loading) {
 		m_trace->dump(sim_time);
 	}
+#endif
 	sim_time++; // advance simulation time
 	posedge = (top->clk16 == 1 && clk16_last == 0);
 	clk16_last = top->clk16;
@@ -417,6 +431,7 @@ int main(int argc, char **argv, char **env)
 			posedge = (top->clk16 == 1 && clk16_last == 0);
 			clk16_last = top->clk16;
 
+#if TRACE_ENABLED
 			if (	trace_toggle ||
 					start_trace_time != 0 && sim_time == start_trace_time ||
 					start_trace_frame != 0 && frame_count == start_trace_frame) 
@@ -425,6 +440,7 @@ int main(int argc, char **argv, char **env)
 				trace_on();
 				m_trace->dump(sim_time);
 			}
+#endif
 
 			// collect on-demand memory samples
 			if (gba->rom_addr == 0x8000000 && memlog_en) 
@@ -491,7 +507,11 @@ int main(int argc, char **argv, char **env)
 					SDL_RenderPresent(sdl_renderer);
 					frame_count++;
 
+#if TRACE_ENABLED
 					if (frame_count % 5 == 0 || m_trace)
+#else
+					if (frame_count % 5 == 0)
+#endif
 						printf("Frame #%d\n", frame_count);
 
 					if (showFrameCount) {
@@ -608,8 +628,10 @@ int main(int argc, char **argv, char **env)
 	fclose(f);
 	printf("Audio output to gba.aud done.\n");
 
+#if TRACE_ENABLED
 	if (m_trace)
 		m_trace->close();
+#endif
 	delete top;
 
 	// calculate frame rate
@@ -1001,6 +1023,7 @@ long long parse_num(string s)
 
 void trace_on()
 {
+#if TRACE_ENABLED
 	if (!m_trace)
 	{
 		m_trace = new VerilatedFstC;
@@ -1008,14 +1031,19 @@ void trace_on()
 		Verilated::traceEverOn(true);
 		m_trace->open("waveform.fst");
 	}
+#else
+	printf("trace_on(): tracing disabled in fast build (-DVERILATOR_FAST)\n");
+#endif
 }
 
 void trace_off()
 {
+#if TRACE_ENABLED
 	if (m_trace)
 	{
 		top->trace(m_trace, 0);
 	}
+#endif
 }
 
 void memlog(const char *hdr, uint32_t addr, uint32_t wdata, uint8_t be, bool wr) {
