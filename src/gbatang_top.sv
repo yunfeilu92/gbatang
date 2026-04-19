@@ -83,6 +83,13 @@ module gbatang_top (
     input [2:0] loading,            // 0: gba on, 1: loading rom, 2: loading cartram, 3: set up flash backup
     input [7:0] loader_do,
     input loader_do_valid,
+
+    // Sim-only: host wall-clock feed for RTC (BCD-packed).
+    //   [47:40]=year, [39:32]=month, [31:24]=day,
+    //   [23:16]=dow,  [15:8]=hour,   [7:0]=minute.
+    // sim_main.cpp drives this from time(NULL) at start-of-sim.
+    // If left unwired, it stays at 0 (reads return YYYY-MM-DD 00:00:00).
+    input [47:0] rtc_time_in_sim,
 `endif
 
     output reg [7:0] led,           // debug leds on pmod1
@@ -370,7 +377,11 @@ gba_memory mem (
     // RTC: skeleton. Wire a static default time; sim_main / iosys can
     // drive real wall clock via rtc_time_in later.
     .rtc_enable(1'b1),
-    .rtc_time_in(48'h2604_1906_1200)   // 2026-04-19 Sun 12:00 (BCD)
+`ifdef VERILATOR
+    .rtc_time_in(rtc_time_in_sim)
+`else
+    .rtc_time_in(48'h2604_1906_1200)   // 2026-04-19 Sun 12:00 (BCD); iosys will drive this later
+`endif
 );
 
 `ifndef VERILATOR

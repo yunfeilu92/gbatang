@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <climits>
 #include <cstring>
+#include <ctime>
 #include <vector>
 #include <cctype>
 #include <SDL.h>
@@ -84,6 +85,35 @@ Vgbatang_top *top = new Vgbatang_top;
 Vgbatang_top_gbatang_top *gba = top->gbatang_top;
 uint64_t sim_time;
 uint8_t clkcnt;
+
+// Pack host wall-clock into the 48-bit BCD field the RTC expects:
+//   [47:40]=year (00-99), [39:32]=month, [31:24]=day,
+//   [23:16]=dow (0=Sun),  [15:8]=hour,   [7:0]=minute.
+// Seconds are stubbed at the core because rtc_time_in is 48-bit; a
+// future extension can widen the port to include seconds.
+static uint64_t pack_rtc_bcd_from_host()
+{
+	time_t now = time(NULL);
+	struct tm lt;
+	localtime_r(&now, &lt);
+	auto bcd = [](int v) -> uint8_t {
+		if (v < 0) v = 0;
+		v %= 100;
+		return (uint8_t)(((v / 10) << 4) | (v % 10));
+	};
+	uint8_t year   = bcd(lt.tm_year - 100);  // tm_year is years since 1900 -> BCD 00..99 for 2000..2099
+	uint8_t month  = bcd(lt.tm_mon + 1);
+	uint8_t day    = bcd(lt.tm_mday);
+	uint8_t dow    = bcd(lt.tm_wday);        // 0=Sun .. 6=Sat
+	uint8_t hour   = bcd(lt.tm_hour);
+	uint8_t minute = bcd(lt.tm_min);
+	return  ((uint64_t)year   << 40) |
+			((uint64_t)month  << 32) |
+			((uint64_t)day    << 24) |
+			((uint64_t)dow    << 16) |
+			((uint64_t)hour   <<  8) |
+			((uint64_t)minute <<  0);
+}
 
 Vgbatang_top_sim_dpram_be__D4000 *ivram_lo = gba->gpu->drawer->ivram_lo;
 Vgbatang_top_sim_dpram_be__D2000 *ivram_hi = gba->gpu->drawer->ivram_hi;
@@ -284,6 +314,22 @@ int main(int argc, char **argv, char **env)
 	bool frame_updated = false;
 	uint64_t start_ticks = SDL_GetPerformanceCounter();
 	int frame_count = 0;
+
+	// Seed the RTC with host wall-clock (BCD). The RTC module samples
+	// rtc_time_in every time a datetime-read command finishes clocking
+	// in, so setting this once at start-of-sim is sufficient for
+	// boot-time ROM reads (Pokemon title screen RTC probe, etc.).
+	top->rtc_time_in_sim = pack_rtc_bcd_from_host();
+	{
+		uint64_t r = top->rtc_time_in_sim;
+		printf("RTC host time seed: 20%02x-%02x-%02x dow=%x %02x:%02x:00 (BCD)\n",
+			(unsigned)((r >> 40) & 0xff),
+			(unsigned)((r >> 32) & 0xff),
+			(unsigned)((r >> 24) & 0xff),
+			(unsigned)((r >> 16) & 0xff),
+			(unsigned)((r >>  8) & 0xff),
+			(unsigned)((r >>  0) & 0xff));
+	}
 
 	if (argc == 1)
 	{
