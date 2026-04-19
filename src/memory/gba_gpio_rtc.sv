@@ -87,12 +87,20 @@ module gba_gpio_rtc (
     input  wire        gpio_wr,       // 1=write, 0=read
     input  wire [1:0]  gpio_addr,     // selects c4 / c6 / c8
     input  wire [3:0]  gpio_wdata,    // lower 4 bits of CPU write data
-    output reg  [3:0]  gpio_rdata     // lower 4 bits of RTC response
+    output reg  [3:0]  gpio_rdata,    // lower 4 bits of RTC response
+
+    // GPIO master enable (C8 bit0). Exposed so the memory controller can
+    // gate the GPIO readback mux: until the game writes 1 to C8, cartridge
+    // ROM reads at 0xC4/C6/C8 must return the underlying ROM data, NOT
+    // GPIO pins. Non-RTC ROMs never write C8 so they see no interference.
+    output wire        rtc_visible
 );
 
     // ---- GPIO register shadows ----
     reg [3:0] gpio_dir;      // direction: 1=CPU drives, 0=RTC drives
     reg       gpio_enable;   // C8 bit0: 1 = GPIO visible to CPU, 0 = reads as ROM
+
+    assign rtc_visible = gpio_enable;
 
     // Bits on the 4-pin bus, as last observed / driven.
     // Bit layout on C4 nibble:

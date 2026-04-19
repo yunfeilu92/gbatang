@@ -789,6 +789,7 @@ wire [1:0]  rtc_acc_sel   = (rtc_acc_addr[3:1] == 3'b010) ? 2'b00 :  // C4
                             (rtc_acc_addr[3:1] == 3'b011) ? 2'b01 :  // C6
                                                             2'b10;   // C8
 wire [3:0]  rtc_rdata;
+wire        rtc_visible;
 
 gba_gpio_rtc rtc (
     .clk(clk), .resetn(resetn),
@@ -797,15 +798,20 @@ gba_gpio_rtc rtc (
     .gpio_wr(rtc_acc_wr),
     .gpio_addr(rtc_acc_sel),
     .gpio_wdata(rtc_acc_wdata),
-    .gpio_rdata(rtc_rdata)
+    .gpio_rdata(rtc_rdata),
+    .rtc_visible(rtc_visible)
 );
 
 // Latch RTC hit for 1 cycle so we can override rom_data/ram_rdata on the
 // CPU ready cycle. (rtc_rdata is registered one cycle after access_en.)
+// CRITICAL: gate the override on `rtc_visible` (= C8 bit0). Before the
+// game has enabled GPIO output, C4/C6/C8 reads must pass through as
+// regular ROM data -- non-RTC ROMs (e.g. jsmolka tests) have ARM
+// instructions and palette-setup code in that address range.
 reg        rtc_hit_rom_r, rtc_hit_ram_r;
 always @(posedge clk) if (ce) begin
-    rtc_hit_rom_r <= rtc_hit_rom & ~rtc_acc_wr;
-    rtc_hit_ram_r <= rtc_hit_ram & ~rtc_acc_wr;
+    rtc_hit_rom_r <= rtc_hit_rom & ~rtc_acc_wr & rtc_visible;
+    rtc_hit_ram_r <= rtc_hit_ram & ~rtc_acc_wr & rtc_visible;
 end
 
 // EEPROM:      D:FFFF00 - D:FFFFFF.
