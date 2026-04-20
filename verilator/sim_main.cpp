@@ -57,6 +57,13 @@ long long start_trace_time;		// -tt option
 int start_trace_frame;			// -tf option
 bool showFrameCount = true;
 
+// Headless button injection (for unattended runs on ROMs that block on title screens).
+// Button bit layout (from keyboard handler above): B=0, Y=1, SELECT=2, START=3,
+//   UP=4, DN=5, LT=6, RT=7, A=8, X=9, L=10, R=11.
+static int autostart_frame = 0;          // 0 = disabled
+static int autostart_btn_bit = 3;        // default START (bit 3)
+static int autostart_duration = 5;       // hold N frames then release
+
 void usage()
 {
 	printf("Usage: sim [options] <rom_file>\n");
@@ -67,6 +74,9 @@ void usage()
 	printf("  -s T   stop simulation at time T\n");
 	printf("  -m     print all memory writes (after BIOS initialization)");
 	printf("  -f     print flash related memory accesses\n");
+	printf("  --autostart-frame N  pulse START at frame N for 5 frames (headless key inject)\n");
+	printf("  --autostart-btn B    override button bit (START=3, A=8, B=0, SELECT=2)\n");
+	printf("  --autostart-duration D  hold duration in frames (default 5)\n");
 }
 
 void help() {
@@ -378,6 +388,17 @@ int main(int argc, char **argv, char **env)
 			flashlog_en = true;
 			printf("Printing flash log\n");
 		}
+		else if (strcmp(argv[i], "--autostart-frame") == 0 && i + 1 < argc) {
+			autostart_frame = atoi(argv[++i]);
+			printf("Autostart: pulse btn bit %d at frame %d for %d frames\n",
+				autostart_btn_bit, autostart_frame, autostart_duration);
+		}
+		else if (strcmp(argv[i], "--autostart-btn") == 0 && i + 1 < argc) {
+			autostart_btn_bit = atoi(argv[++i]);
+		}
+		else if (strcmp(argv[i], "--autostart-duration") == 0 && i + 1 < argc) {
+			autostart_duration = atoi(argv[++i]);
+		}
 		else if (argv[i][0] == '-') {
 			printf("Unrecognized option: %s\n", argv[i]);
 			usage();
@@ -552,6 +573,18 @@ int main(int argc, char **argv, char **env)
 					SDL_RenderCopy(sdl_renderer, sdl_texture, NULL, NULL);
 					SDL_RenderPresent(sdl_renderer);
 					frame_count++;
+
+					// Headless button injection (triggered once per run at configured frame)
+					if (autostart_frame > 0 && frame_count == autostart_frame) {
+						top->joy_btns |= (1 << autostart_btn_bit);
+						printf("[autostart] pressed btn bit %d at frame %d\n",
+							autostart_btn_bit, frame_count);
+					}
+					if (autostart_frame > 0 && frame_count == autostart_frame + autostart_duration) {
+						top->joy_btns &= ~(1 << autostart_btn_bit);
+						printf("[autostart] released btn bit %d at frame %d\n",
+							autostart_btn_bit, frame_count);
+					}
 
 #if TRACE_ENABLED
 					if (frame_count % 5 == 0 || m_trace)
